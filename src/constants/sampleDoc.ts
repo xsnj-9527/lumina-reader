@@ -37,5 +37,5 @@ Try selecting that sentence above and clicking **【译成中文】** to see Lum
 
 ## 3. A Quiet Workspace for Long-Form Thought
 
-Whether you are examining a multi-column PDF research paper, reviewing a neatly formatted Word manuscript, or studying technical Markdown notes, Lumina Reader keeps everything local inside your browser. Your documents and highlights stay private in IndexedDB, waiting silently whenever you return.
+Whether you are examining a multi-column PDF research paper, reviewing a neatly formatted Word manuscript, or studying technical Markdown notes, Lumina Reader keeps everything local on this computer. Your documents and highlights stay private here, waiting silently whenever you return.
 `;

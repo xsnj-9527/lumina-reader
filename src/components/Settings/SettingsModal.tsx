@@ -44,6 +44,7 @@ import {
   testAiConnection,
 } from '../../services/aiService';
 import { exportBackupData, importBackupData } from '../../services/db';
+import { localKeepCopy } from '../../utils/localKeepCopy';
 
 export type SettingsTab = 'appearance' | 'ai' | 'data';
 
@@ -459,10 +460,15 @@ export function SettingsModal({
                   <Icon className="h-3.5 w-3.5 shrink-0" />
                   <span className="truncate">{item.label}</span>
                   {item.id === 'ai' && !aiConfigured && (
-                    <span
-                      className="h-1.5 w-1.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: 'var(--tertiary)' }}
-                    />
+                    <span className="inline-flex shrink-0 items-center gap-1">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: 'var(--tertiary)' }}
+                      />
+                      <span className="text-[10px] font-medium" style={{ color: 'var(--tertiary)' }}>
+                        未配置
+                      </span>
+                    </span>
                   )}
                 </button>
               );
@@ -527,7 +533,7 @@ export function SettingsModal({
             className="mt-auto px-2.5 pb-1 text-[11px] leading-relaxed"
             style={{ color: 'var(--on-surface-muted)' }}
           >
-            纯前端本地存储，偏好与密钥仅保留在浏览器中
+            {localKeepCopy('prefs')}
           </div>
         </aside>
 
@@ -922,7 +928,8 @@ export function SettingsModal({
                 onSubmit={handleSaveProfile}
                 className="flex min-h-0 flex-1 flex-col overflow-hidden"
               >
-                <div className="lumina-scroll min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6 sm:py-4">
+                <div className="relative min-h-0 flex-1 overflow-hidden">
+                <div className="lumina-scroll h-full min-h-0 space-y-4 overflow-y-auto px-5 py-4 pb-16 sm:px-6 sm:py-4 sm:pb-16">
                   {/* 顶部返回列表条 */}
                   <div className="flex items-center justify-between">
                     <button
@@ -1257,6 +1264,15 @@ export function SettingsModal({
                     </div>
                   )}
                 </div>
+                <div
+                  className="pointer-events-none absolute inset-x-0 bottom-0 h-10"
+                  style={{
+                    background:
+                      'linear-gradient(to top, color-mix(in srgb, var(--surface) 92%, transparent), transparent)',
+                  }}
+                  aria-hidden="true"
+                />
+                </div>
 
                 {/* 表单固定底栏 */}
                 <div
@@ -1324,7 +1340,7 @@ export function SettingsModal({
                         场景分配
                       </h3>
                       <span className="text-[11px]" style={{ color: 'var(--on-surface-muted)' }}>
-                        密钥仅存于本地浏览器
+                        {localKeepCopy('keys')}
                       </span>
                     </div>
 

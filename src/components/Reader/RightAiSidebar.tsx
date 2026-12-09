@@ -200,6 +200,7 @@ export function RightAiSidebar({
   const hasGuideCard = Boolean(displayedGuideContent || isGuideStreaming || guideError);
 
   const handleSubmit = () => {
+    if (!configured) return;
     const trimmed = input.trim();
     if ((!trimmed && !pendingQuote) || isStreaming) return;
     if (!trimmed) return;
@@ -208,7 +209,7 @@ export function RightAiSidebar({
   };
 
   const handleChipClick = (promptText: string) => {
-    if (isStreaming) return;
+    if (!configured || isStreaming) return;
     onSendMessage(promptText, pendingQuote);
   };
 
@@ -243,7 +244,7 @@ export function RightAiSidebar({
               title={
                 activeProfile
                   ? `当前伴读模型：${activeProfile.name} (${activeProfile.model})`
-                  : '未配置模型，点击配置'
+                  : '未配置模型'
               }
               className="inline-flex max-w-[128px] cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-medium transition hover:brightness-95"
               style={{
@@ -504,7 +505,7 @@ export function RightAiSidebar({
               color: 'var(--on-surface-muted)',
             }}
           >
-            <span>配置 API Key 后即可开启伴读对话</span>
+            <span>还没配置模型，配置后才能用伴读、译文、导读和闪卡</span>
             <button
               type="button"
               onClick={onOpenSettings}
@@ -572,11 +573,18 @@ export function RightAiSidebar({
                   ) : (
                     <button
                       type="button"
-                      onClick={onGenerateGuide}
-                      title="重新生成全文导读"
-                      aria-label="重新生成全文导读"
-                      className="cursor-pointer rounded-md p-1 transition hover:bg-black/5 dark:hover:bg-white/10"
-                      style={{ color: 'var(--on-surface-muted)' }}
+                      onClick={() => {
+                        if (!configured) return;
+                        onGenerateGuide();
+                      }}
+                      disabled={!configured}
+                      title={configured ? '重新生成全文导读' : '配置模型后才能生成导读'}
+                      aria-label={configured ? '重新生成全文导读' : '配置模型后才能生成导读'}
+                      className="rounded-md p-1 transition hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-45 dark:hover:bg-white/10"
+                      style={{
+                        color: 'var(--on-surface-muted)',
+                        cursor: configured ? 'pointer' : 'not-allowed',
+                      }}
                     >
                       <RefreshCw className="h-3 w-3" />
                     </button>
@@ -618,12 +626,18 @@ export function RightAiSidebar({
             <div className="flex justify-center">
               <button
                 type="button"
-                onClick={onGenerateGuide}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] transition hover:bg-black/5 dark:hover:bg-white/5"
+                onClick={() => {
+                  if (!configured) return;
+                  onGenerateGuide();
+                }}
+                disabled={!configured}
+                title={configured ? '生成全文结构导读' : '配置模型后才能生成导读'}
+                className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] transition hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-45 dark:hover:bg-white/5"
                 style={{
                   backgroundColor: 'var(--surface)',
                   borderColor: 'var(--border)',
                   color: 'var(--on-surface-muted)',
+                  cursor: configured ? 'pointer' : 'not-allowed',
                 }}
               >
                 <BookOpen className="h-3 w-3" style={{ color: 'var(--primary)' }} />
@@ -649,18 +663,24 @@ export function RightAiSidebar({
                 随时为你解释难点、检索全文脉络
               </p>
               <p className="mt-1.5 text-[11.5px] leading-relaxed" style={{ color: 'var(--on-surface-muted)' }}>
-                提问时自动结合当前阅读位置与本地 BM25 检索段落；划词亦可一键发送至此处追问。
+                提问时会自动带上你正在读的段落，以及全书里相关的内容。
               </p>
 
               {!hasGuideCard && (
                 <button
                   type="button"
-                  onClick={onGenerateGuide}
-                  className="mt-4 inline-flex cursor-pointer items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-medium transition hover:bg-black/5 dark:hover:bg-white/10"
+                  onClick={() => {
+                    if (!configured) return;
+                    onGenerateGuide();
+                  }}
+                  disabled={!configured}
+                  title={configured ? '生成全文结构导读' : '配置模型后才能生成导读'}
+                  className="mt-4 inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-medium transition hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-45 dark:hover:bg-white/10"
                   style={{
                     backgroundColor: 'var(--surface)',
                     borderColor: 'var(--border)',
                     color: 'var(--on-surface)',
+                    cursor: configured ? 'pointer' : 'not-allowed',
                   }}
                 >
                   <BookOpen className="h-3.5 w-3.5" style={{ color: 'var(--primary)' }} />
@@ -797,9 +817,9 @@ export function RightAiSidebar({
                   <button
                     key={chip.label}
                     type="button"
-                    disabled={isStreaming}
+                    disabled={!configured || isStreaming}
                     onClick={() => handleChipClick(chip.prompt)}
-                    className="cursor-pointer rounded-full border px-2.5 py-1 text-[11px] transition hover:brightness-95 disabled:opacity-50"
+                    className="rounded-full border px-2.5 py-1 text-[11px] transition hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-50"
                     style={{
                       backgroundColor: 'var(--primary-soft)',
                       borderColor: 'transparent',
@@ -825,7 +845,7 @@ export function RightAiSidebar({
               <button
                 type="button"
                 onClick={() => onToggleLinkDocContext(true)}
-                title="自动附带当前视窗与全书检索相关段落（严格封顶 5,000 字）"
+                title="提问时带上你正在读的段落，以及全书里相关的内容。"
                 className="cursor-pointer rounded-full px-2.5 py-0.5 text-[11px] font-medium transition"
                 style={{
                   backgroundColor: linkDocContext ? 'var(--primary-soft)' : 'transparent',
@@ -837,7 +857,7 @@ export function RightAiSidebar({
               <button
                 type="button"
                 onClick={() => onToggleLinkDocContext(false)}
-                title="不附带正文检索片段，最省 Token"
+                title="只根据这次对话里已经说过的内容回答。"
                 className="cursor-pointer rounded-full px-2.5 py-0.5 text-[11px] font-medium transition"
                 style={{
                   backgroundColor: !linkDocContext ? 'var(--primary-soft)' : 'transparent',
@@ -866,6 +886,7 @@ export function RightAiSidebar({
               ref={textareaRef}
               rows={2}
               value={input}
+              disabled={!configured}
               onChange={(e) => setInput(e.target.value)}
               onCompositionStart={() => setIsComposing(true)}
               onCompositionEnd={() => setIsComposing(false)}
@@ -875,8 +896,14 @@ export function RightAiSidebar({
                   handleSubmit();
                 }
               }}
-              placeholder={pendingQuote ? '针对上方片段继续追问...' : '就本文向 AI 伴读提问...'}
-              className="lumina-scroll max-h-32 min-h-[42px] flex-1 resize-none bg-transparent px-1.5 py-1 text-xs leading-relaxed outline-none"
+              placeholder={
+                !configured
+                  ? '配置模型后才能提问'
+                  : pendingQuote
+                    ? '针对上方片段继续追问...'
+                    : '就本文向 AI 伴读提问...'
+              }
+              className="lumina-scroll max-h-32 min-h-[42px] flex-1 resize-none bg-transparent px-1.5 py-1 text-xs leading-relaxed outline-none disabled:cursor-not-allowed disabled:opacity-55"
               style={{ color: 'var(--on-surface)' }}
             />
 
@@ -894,10 +921,13 @@ export function RightAiSidebar({
               <button
                 type="button"
                 onClick={handleSubmit}
-                disabled={!input.trim()}
-                title="发送 (Enter)"
-                className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-xl text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
-                style={{ backgroundColor: 'var(--primary)' }}
+                disabled={!configured || !input.trim()}
+                title={configured ? '发送 (Enter)' : '配置模型后才能提问'}
+                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+                style={{
+                  backgroundColor: 'var(--primary)',
+                  cursor: configured && input.trim() ? 'pointer' : 'not-allowed',
+                }}
               >
                 <CornerDownLeft className="h-3.5 w-3.5" />
               </button>

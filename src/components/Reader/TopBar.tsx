@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   PanelLeft,
@@ -24,6 +24,18 @@ interface TopBarProps {
   onOpenSettings: () => void;
 }
 
+const TITLE_SEP = ' · ';
+const TOP_REVEAL_STRIP_PX = 44;
+
+function splitBilingualTitle(title: string): { lead: string; trail: string | null } {
+  const idx = title.indexOf(TITLE_SEP);
+  if (idx <= 0) return { lead: title, trail: null };
+  return {
+    lead: title.slice(0, idx),
+    trail: title.slice(idx + TITLE_SEP.length),
+  };
+}
+
 export function TopBar({
   title,
   format,
@@ -39,24 +51,35 @@ export function TopBar({
   onToggleRight,
   onOpenSettings,
 }: TopBarProps) {
-  const [isHovered, setIsHovered] = useState(false);
+  const [pointerNearTop, setPointerNearTop] = useState(false);
+  const { lead, trail } = splitBilingualTitle(title);
 
-  const shouldFade = isScrolled && !isHovered;
+  useEffect(() => {
+    const onMove = (e: MouseEvent) => {
+      setPointerNearTop(e.clientY <= TOP_REVEAL_STRIP_PX);
+    };
+    window.addEventListener('mousemove', onMove, { passive: true });
+    return () => window.removeEventListener('mousemove', onMove);
+  }, []);
+
+  const shouldShow = !isScrolled || pointerNearTop;
   const progressText =
     format === 'pdf' && totalPages && totalPages > 0
       ? `${currentPage ?? 1} / ${totalPages} 页`
       : `${Math.round(progress)}%`;
 
+  const settingsLabel = hasAiKey ? '设置' : '还没配置 AI';
+
   return (
     <header
-      onMouseEnter={() => setIsHovered(true)}
-      onMouseLeave={() => setIsHovered(false)}
       className="pointer-events-none fixed left-0 right-0 top-0 z-40 flex justify-center px-3 pt-2.5 transition-opacity duration-300"
-      style={{ opacity: shouldFade ? 0.14 : 1 }}
+      style={{ opacity: shouldShow ? 1 : 0 }}
+      aria-hidden={!shouldShow}
     >
       <div
-        className="pointer-events-auto flex h-11 w-full max-w-[1440px] items-center justify-between gap-3 rounded-2xl border px-3 backdrop-blur-xl transition-all duration-200"
+        className="flex h-11 w-full max-w-[1440px] items-center justify-between gap-3 rounded-2xl border px-3 backdrop-blur-xl transition-all duration-200"
         style={{
+          pointerEvents: shouldShow ? 'auto' : 'none',
           backgroundColor: 'var(--surface-glass)',
           borderColor: 'var(--border)',
           boxShadow: isScrolled ? 'var(--shadow-floating)' : 'none',
@@ -90,11 +113,19 @@ export function TopBar({
           <div className="mx-1 h-4 w-px shrink-0" style={{ backgroundColor: 'var(--border)' }} />
 
           <h1
-            className="truncate text-sm font-medium tracking-tight"
+            className="min-w-0 text-sm font-medium tracking-tight"
             style={{ color: 'var(--on-surface)' }}
             title={title}
           >
-            {title}
+            {trail && leftOpen && rightOpen ? (
+              <span className="block leading-snug">
+                <span className="whitespace-nowrap">{lead} ·</span>
+                <br />
+                <span>{trail}</span>
+              </span>
+            ) : (
+              <span className="block truncate">{title}</span>
+            )}
           </h1>
 
           <span
@@ -113,8 +144,8 @@ export function TopBar({
           <button
             type="button"
             onClick={onOpenSettings}
-            title="设置"
-            aria-label="设置"
+            title={settingsLabel}
+            aria-label={settingsLabel}
             className="relative inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg transition hover:bg-black/5 dark:hover:bg-white/10"
             style={{ color: 'var(--on-surface-muted)' }}
           >

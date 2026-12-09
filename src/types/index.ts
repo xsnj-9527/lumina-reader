@@ -60,6 +60,8 @@ export interface DocumentRecord {
 export type DocumentSummary = Omit<DocumentRecord, 'fileData'> & {
   noteCount?: number;
   flashcardCount?: number;
+  threadCount?: number;
+  hasGuide?: boolean;
 };
 
 export interface TocItem {

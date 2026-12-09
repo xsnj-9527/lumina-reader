@@ -426,6 +426,10 @@ export function ReaderLayout({
   // 发送右侧 AI 伴读消息（显示全量、发送仅近 5 轮滑动窗口 + 可选 5,000 字封顶正文检索）
   const sendAiChatMessage = useCallback(
     async (userText: string, quoteCtx?: QuoteContext | null, customApiPrompt?: string) => {
+      if (!isAiConfigured(aiSettings, 'chat')) {
+        return;
+      }
+
       chatAbortRef.current?.abort();
 
       const now = Date.now();
@@ -576,8 +580,6 @@ export function ReaderLayout({
   // 按需生成全文结构导读（绝不自动触发）
   const handleGenerateDocGuide = useCallback(async () => {
     if (!isAiConfigured(aiSettings, 'chat')) {
-      showToast('请先配置 AI 模型 API Key', 'error');
-      onOpenSettings('ai');
       return;
     }
 
@@ -636,7 +638,7 @@ export function ReaderLayout({
       setIsGuideStreaming(false);
       setGuideError(err instanceof Error ? err.message : '生成导读失败，请重试');
     }
-  }, [aiSettings, documentRecord.id, documentRecord.title, ensureContextIndex, onOpenSettings, showToast, tocText]);
+  }, [aiSettings, documentRecord.id, documentRecord.title, ensureContextIndex, showToast, tocText]);
 
   // 话题切换 / 新建 / 删除
   const handleCreateNewThread = useCallback(() => {
@@ -760,8 +762,6 @@ export function ReaderLayout({
     window.getSelection()?.removeAllRanges();
 
     if (!isAiConfigured(aiSettings, 'chat')) {
-      showToast('请先配置 AI 模型 API Key', 'error');
-      onOpenSettings('ai');
       return;
     }
 
@@ -1090,6 +1090,7 @@ export function ReaderLayout({
           onSummarize={handleToolbarSummarize}
           onHighlight={handleToolbarHighlight}
           onGenerateFlashcard={handleToolbarFlashcard}
+          flashcardDisabled={!hasAiKey}
         />
       )}
 

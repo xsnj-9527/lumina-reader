@@ -650,7 +650,7 @@ export function LeftSidebar({
                 </div>
               ) : (
                 <>
-                  {/* 极简筛选条：关键词过滤 + 类型切换 */}
+                  {notes.length >= 4 && (
                   <div className="space-y-2 pb-1">
                     <div
                       className="flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5"
@@ -758,6 +758,7 @@ export function LeftSidebar({
                       </div>
                     </div>
                   </div>
+                  )}
 
                   {filteredNotes.length === 0 ? (
                     <div

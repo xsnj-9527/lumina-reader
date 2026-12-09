@@ -15,6 +15,7 @@ interface SelectionToolbarProps {
   onSummarize: () => void;
   onHighlight: (color?: HighlightColor) => void;
   onGenerateFlashcard: () => void;
+  flashcardDisabled?: boolean;
 }
 
 const HIGHLIGHT_SWATCHES: Array<{ id: HighlightColor; label: string; dotVar: string }> = [
@@ -30,6 +31,7 @@ export function SelectionToolbar({
   onSummarize,
   onHighlight,
   onGenerateFlashcard,
+  flashcardDisabled = false,
 }: SelectionToolbarProps) {
   const transform =
     position.placement === 'top' ? 'translate(-50%, -100%)' : 'translate(-50%, 0)';
@@ -124,9 +126,17 @@ export function SelectionToolbar({
         <button
           type="button"
           onMouseDown={(e) => e.preventDefault()}
-          onClick={onGenerateFlashcard}
-          className="inline-flex cursor-pointer items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium transition hover:bg-black/5 dark:hover:bg-white/10 active:scale-[0.97]"
-          style={{ color: 'var(--on-surface)' }}
+          onClick={() => {
+            if (flashcardDisabled) return;
+            onGenerateFlashcard();
+          }}
+          disabled={flashcardDisabled}
+          title={flashcardDisabled ? '配置模型后才能生成闪卡' : '生成闪卡'}
+          className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-medium transition hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-45 dark:hover:bg-white/10 active:scale-[0.97]"
+          style={{
+            color: 'var(--on-surface)',
+            cursor: flashcardDisabled ? 'not-allowed' : 'pointer',
+          }}
         >
           <Layers className="h-3.5 w-3.5" style={{ color: 'var(--on-surface-muted)' }} />
           <span>生成闪卡</span>

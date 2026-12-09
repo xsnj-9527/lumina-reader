@@ -87,7 +87,7 @@ export function TranslationPopover({
 
     if (!translateConfigured) {
       setIsStreaming(false);
-      setErrorMsg('尚未配置可用的翻译模型或 API Key，配置后即可使用流式上下文翻译。');
+      setErrorMsg(null);
       return;
     }
 
@@ -271,21 +271,23 @@ export function TranslationPopover({
 
         {/* 流式译文/词典释义主体 */}
         <div className="lumina-scroll max-h-60 overflow-y-auto px-4 py-3.5">
-          {errorMsg ? (
+          {!translateConfigured ? (
+            <div className="space-y-3 text-xs leading-relaxed">
+              <p style={{ color: 'var(--on-surface-muted)' }}>译成中文需要先配置模型</p>
+              <button
+                type="button"
+                onClick={onOpenSettings}
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-white transition hover:brightness-110"
+                style={{ backgroundColor: 'var(--primary)' }}
+              >
+                <Settings className="h-3.5 w-3.5" />
+                <span>去配置</span>
+              </button>
+            </div>
+          ) : errorMsg ? (
             <div className="space-y-3 text-xs leading-relaxed">
               <p style={{ color: 'var(--error)' }}>{errorMsg}</p>
               <div className="flex items-center gap-2">
-                {!translateConfigured ? (
-                  <button
-                    type="button"
-                    onClick={onOpenSettings}
-                    className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-white transition hover:brightness-110"
-                    style={{ backgroundColor: 'var(--primary)' }}
-                  >
-                    <Settings className="h-3.5 w-3.5" />
-                    <span>前往配置 API Key</span>
-                  </button>
-                ) : (
                   <button
                     type="button"
                     onClick={() => setRetryToken((n) => n + 1)}
@@ -295,7 +297,6 @@ export function TranslationPopover({
                     <RotateCcw className="h-3 w-3" />
                     <span>重试</span>
                   </button>
-                )}
               </div>
             </div>
           ) : translation ? (

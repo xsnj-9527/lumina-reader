@@ -88,23 +88,32 @@ export async function getDocumentById(id: string): Promise<DocumentRecord | unde
  */
 export async function listDocumentSummaries(): Promise<DocumentSummary[]> {
   const db = await getDb();
-  const tx = db.transaction(['documents', 'notes', 'flashcards'], 'readonly');
+  const tx = db.transaction(
+    ['documents', 'notes', 'flashcards', 'chatThreads', 'docGuides'],
+    'readonly',
+  );
   const docIndex = tx.objectStore('documents').index('by-lastOpened');
   const noteIndex = tx.objectStore('notes').index('by-doc');
   const cardIndex = tx.objectStore('flashcards').index('by-doc');
+  const threadIndex = tx.objectStore('chatThreads').index('by-doc');
+  const guideStore = tx.objectStore('docGuides');
 
   const summaries: DocumentSummary[] = [];
   let cursor = await docIndex.openCursor(null, 'prev');
   while (cursor) {
     const { fileData: _ignored, ...summary } = cursor.value;
-    const [noteCount, flashcardCount] = await Promise.all([
+    const [noteCount, flashcardCount, threadCount, guide] = await Promise.all([
       noteIndex.count(summary.id),
       cardIndex.count(summary.id),
+      threadIndex.count(summary.id),
+      guideStore.get(summary.id),
     ]);
     summaries.push({
       ...summary,
       noteCount,
       flashcardCount,
+      threadCount,
+      hasGuide: Boolean(guide?.summary?.trim()),
     });
     cursor = await cursor.continue();
   }
