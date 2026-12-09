@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import type { NoteItem, TocItem } from '../../../types';
 import { applyDomHighlights } from '../../../utils/domHighlight';
+import { decorateBilingualArticleTitles } from '../../../utils/bilingualTitle';
 import { interceptExternalLinkClick } from '../../../utils/externalLink';
 
 interface DocxViewerProps {
@@ -26,6 +27,7 @@ export function DocxViewer({
     const el = articleRef.current;
     if (!el) return;
     applyDomHighlights(el, notes);
+    decorateBilingualArticleTitles(el);
   }, [html, notes]);
 
   useEffect(() => {

@@ -4,6 +4,7 @@ import remarkGfm from 'remark-gfm';
 import { Check, Copy } from 'lucide-react';
 import type { NoteItem, TocItem } from '../../../types';
 import { applyDomHighlights } from '../../../utils/domHighlight';
+import { decorateBilingualArticleTitles } from '../../../utils/bilingualTitle';
 import { interceptExternalLinkClick, isExternalHttpUrl } from '../../../utils/externalLink';
 
 interface MarkdownViewerProps {
@@ -71,6 +72,7 @@ export function MarkdownViewer({
     });
 
     applyDomHighlights(el, notes);
+    decorateBilingualArticleTitles(el);
   }, [content, notes]);
 
   useEffect(() => {

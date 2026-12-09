@@ -44,7 +44,7 @@ import {
   testAiConnection,
 } from '../../services/aiService';
 import { exportBackupData, importBackupData } from '../../services/db';
-import { localKeepCopy } from '../../utils/localKeepCopy';
+import { localKeepCopy, localKeepWhere } from '../../utils/localKeepCopy';
 
 export type SettingsTab = 'appearance' | 'ai' | 'data';
 
@@ -519,10 +519,15 @@ export function SettingsModal({
                     <span>{item.label}</span>
                   </span>
                   {item.id === 'ai' && !aiConfigured && (
-                    <span
-                      className="h-1.5 w-1.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: 'var(--tertiary)' }}
-                    />
+                    <span className="inline-flex shrink-0 items-center gap-1">
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ backgroundColor: 'var(--tertiary)' }}
+                      />
+                      <span className="text-[10px] font-medium" style={{ color: 'var(--tertiary)' }}>
+                        未配置
+                      </span>
+                    </span>
                   )}
                 </button>
               );
@@ -533,7 +538,9 @@ export function SettingsModal({
             className="mt-auto px-2.5 pb-1 text-[11px] leading-relaxed"
             style={{ color: 'var(--on-surface-muted)' }}
           >
-            {localKeepCopy('prefs')}
+            偏好与密钥只保存在
+            <wbr />
+            <span className="whitespace-nowrap">{localKeepWhere()}</span>
           </div>
         </aside>
 

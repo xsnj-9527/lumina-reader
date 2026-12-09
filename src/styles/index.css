@@ -183,6 +183,13 @@ body,
   border-bottom: 1px solid var(--border);
 }
 
+/* 双语文章标题：只允许在「·」之后换行，片段内部不断字 */
+.lumina-prose h1 .lumina-title-seg {
+  white-space: nowrap;
+  word-break: keep-all;
+  overflow-wrap: normal;
+}
+
 .lumina-prose h2 {
   font-size: calc(var(--reader-font-size) * 1.42);
   margin-top: 2em;
