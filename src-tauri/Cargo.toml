@@ -1,6 +1,6 @@
 [package]
 name = "lumina-reader"
-version = "0.1.0"
+version = "0.2.0"
 description = "Lumina Reader — 极简专注阅读与 AI 伴读"
 authors = ["Lumina Reader"]
 edition = "2021"
