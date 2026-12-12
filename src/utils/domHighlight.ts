@@ -22,7 +22,7 @@ export function clearDomHighlights(container: HTMLElement): void {
   });
 }
 
-function collectTextSegments(container: HTMLElement): {
+function collectTextSegments(container: HTMLElement, includeHighlights = false): {
   segments: TextSegment[];
   fullText: string;
 } {
@@ -31,7 +31,7 @@ function collectTextSegments(container: HTMLElement): {
       if (!node.nodeValue) return NodeFilter.FILTER_REJECT;
       const parent = node.parentElement;
       if (!parent) return NodeFilter.FILTER_REJECT;
-      if (parent.closest('mark.lumina-highlight, script, style, button')) {
+      if (parent.closest('script, style, button') || (!includeHighlights && parent.closest('mark.lumina-highlight'))) {
         return NodeFilter.FILTER_REJECT;
       }
       return NodeFilter.FILTER_ACCEPT;
@@ -55,6 +55,41 @@ function collectTextSegments(container: HTMLElement): {
   }
 
   return { segments, fullText };
+}
+
+// 流式文档的正文可能被行内格式或笔记高亮分成多个文本节点。
+export function scrollToSource(container: HTMLElement, viewport: HTMLElement, text: string): boolean {
+  const { segments } = collectTextSegments(container, true);
+  const compact = (value: string) => value.replace(/[\s*_~`#>]/g, '');
+  const needle = compact(text.replace(/^\s*(?:[-+*]|\d+[.)])\s+/gm, ''));
+  if (!needle) return false;
+  const parts = segments.map(({ node }) => compact(node.data));
+  const body = parts.join('');
+  let pos = body.indexOf(needle);
+  if (pos < 0 || body.indexOf(needle, pos + 1) !== -1) return false;
+  for (let i = 0; i < parts.length; i++) {
+    if (pos >= parts[i].length) {
+      pos -= parts[i].length;
+      continue;
+    }
+    const { node } = segments[i];
+    let offset = 0;
+    for (; offset < node.length; offset++) {
+      if (!compact(node.data[offset])) continue;
+      if (pos === 0) break;
+      pos--;
+    }
+    const range = document.createRange();
+    range.setStart(node, offset);
+    range.setEnd(node, Math.min(node.length, offset + 1));
+    const rect = range.getBoundingClientRect();
+    if (!rect.height) return false;
+    viewport.scrollBy({ top: rect.top - viewport.getBoundingClientRect().top - viewport.clientHeight / 3, behavior: 'smooth' });
+    node.parentElement?.animate([{ backgroundColor: 'var(--primary-soft)' }, { backgroundColor: 'transparent' }],
+      { duration: 1600 });
+    return true;
+  }
+  return false;
 }
 
 function findBestMatchRange(

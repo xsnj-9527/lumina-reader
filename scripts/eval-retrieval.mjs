@@ -14,6 +14,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as esbuild from 'esbuild';
+import { runRetrievalStress } from './retrieval-stress.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(__dirname, '..');
@@ -581,6 +582,23 @@ async function main() {
     assert.ok(hybridHits / total >= 0.9, `混合检索命中率低于 90%: ${hybridHits}/${total}, 未命中: ${failedHybrid.join(', ')}`);
     assert.ok(hybridHits > headHits, '混合检索必须优于无索引头部截断');
     assert.ok(hybridHits > pureBm25Hits, '混合检索必须优于纯 BM25（因覆盖局部指代问答）');
+
+    // 同名章节：长日志排在简短结论前，遇到放不下的日志时仍应保留后面的证据。
+    const inspectionDoc = [
+      '## 巡检记录',
+      ...Array(5).fill('北闸复检水位待核。'.repeat(64)),
+      '## 巡检记录',
+      '北闸复检水位为 3.72 米。',
+    ].join('\n\n');
+    const { contextText } = retrieveContextForQuery(buildMarkdownContextIndex('inspection', inspectionDoc), {
+      query: '北闸复检水位是多少？',
+      progressRatio: 0,
+      maxChars: BUDGET,
+    });
+    assert.ok(contextText.length <= BUDGET, '巡检记录上下文超出预算');
+    assert.ok(contextText.includes('北闸复检水位为 3.72 米。'), `缺少北闸复检水位证据（${contextText.length}/${BUDGET} 字符）`);
+    console.log(`同名章节证据回归: PASS（${contextText.length}/${BUDGET} 字符）`);
+    await runRetrievalStress(mod);
     console.log('ALL SUITES PASSED.');
   } finally {
     cleanup();

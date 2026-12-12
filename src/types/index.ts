@@ -116,11 +116,19 @@ export interface QuoteContext {
   actionLabel?: string;
 }
 
+export interface DocumentSource {
+  id: string;
+  title: string;
+  text: string;
+  pageNumber?: number;
+}
+
 export interface ChatMessage {
   id: string;
   role: 'user' | 'assistant';
   content: string;
   quoteContext?: QuoteContext;
+  sources?: DocumentSource[];
   createdAt: number;
   isStreaming?: boolean;
   isError?: boolean;

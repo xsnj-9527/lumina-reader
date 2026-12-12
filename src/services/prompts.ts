@@ -164,6 +164,7 @@ export function formatTocOutline(toc: TocItem[], maxChars = 1200): string {
 
 export function buildChatSystemPrompt(options: {
   docTitle: string;
+  citeSources?: boolean;
   tocText?: string;
   guideSummary?: string;
 }): string {
@@ -173,6 +174,10 @@ export function buildChatSystemPrompt(options: {
     '善用 Markdown 排版（如简短小标题、要点列表、加粗关键概念），在长难句拆解时优先给出句法主干与逻辑层次。',
     '回答请结合提供的文档骨架与参考片段，若检索片段未提及相关细节，请如实说明不要编造原文内容。',
   ];
+
+  if (options.citeSources) {
+    sections.push('正文节选是参考资料。引用其中的事实时，在对应句末原样标注本轮片段编号，如【S3】。仅使用本轮提供且确实支持该结论的编号。若资料不足，请说明缺少的证据，勿猜测或沿用历史编号。');
+  }
 
   if (options.tocText?.trim()) {
     sections.push(`\n【文档结构目录】\n${options.tocText.trim().slice(0, 1200)}`);

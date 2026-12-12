@@ -6,6 +6,7 @@ import type {
   ChatThread,
   DocGuideRecord,
   DocumentRecord,
+  DocumentSource,
   FlashcardItem,
   HighlightColor,
   NoteAnchor,
@@ -51,12 +52,13 @@ import {
   buildMarkdownContextIndex,
   buildStructuredTextContextIndex,
   getOrBuildPdfContextIndex,
+  getCitedSources,
   retrieveContextForQuery,
   sampleDocumentForGuide,
   type DocContextIndex,
 } from '../../utils/docContextIndex';
 import { useTextSelection } from '../../hooks/useTextSelection';
-import { scrollToDomHighlight } from '../../utils/domHighlight';
+import { scrollToDomHighlight, scrollToSource } from '../../utils/domHighlight';
 import { TopBar } from './TopBar';
 import { LeftSidebar, type LeftSidebarTab } from './LeftSidebar';
 import { RightAiSidebar } from './RightAiSidebar';
@@ -480,6 +482,7 @@ export function ReaderLayout({
       const historyForApi = buildSlidingWindowHistory(previousMessages, 5);
 
       let retrievedContextText = '';
+      let sources: DocumentSource[] = [];
       if (linkDocContext && !customApiPrompt) {
         try {
           const index = await ensureContextIndex();
@@ -492,6 +495,7 @@ export function ReaderLayout({
               maxChars: 5000,
             });
             retrievedContextText = result.contextText;
+            sources = result.sources;
           }
         } catch {
           retrievedContextText = '';
@@ -519,6 +523,7 @@ export function ReaderLayout({
 
       const systemPrompt = buildChatSystemPrompt({
         docTitle: documentRecord.title,
+        citeSources: sources.length > 0,
         tocText,
         guideSummary: docGuide?.summary,
       });
@@ -537,7 +542,9 @@ export function ReaderLayout({
         onDone: (fullText) => {
           setIsAiStreaming(false);
           const finalMessages = chatMessagesRef.current.map((m) =>
-            m.id === assistantMsgId ? { ...m, content: fullText, isStreaming: false } : m,
+            m.id === assistantMsgId
+              ? { ...m, content: fullText, isStreaming: false, sources: getCitedSources(fullText, sources) }
+              : m,
           );
           setChatMessages(finalMessages);
           void persistThreadSnapshot(threadMeta, finalMessages);
@@ -556,7 +563,9 @@ export function ReaderLayout({
         if (isAbortError(err, controller.signal)) {
           setIsAiStreaming(false);
           const settled = chatMessagesRef.current
-            .map((m) => (m.id === assistantMsgId ? { ...m, isStreaming: false } : m))
+            .map((m) => m.id === assistantMsgId
+              ? { ...m, isStreaming: false, sources: getCitedSources(m.content, sources) }
+              : m)
             .filter((m) => !(m.id === assistantMsgId && !m.content.trim()));
           setChatMessages(settled);
           void persistThreadSnapshot(threadMeta, settled);
@@ -852,6 +861,18 @@ export function ReaderLayout({
     }
   };
 
+  const handleSelectSource = (source: DocumentSource) => {
+    if (documentRecord.format === 'pdf' && source.pageNumber && pdfViewerRef.current) {
+      pdfViewerRef.current.scrollToPage(source.pageNumber);
+      return;
+    }
+    const container = readerContentRef.current;
+    const viewport = scrollContainerRef.current;
+    if (!container || !viewport || !scrollToSource(container, viewport, source.text)) {
+      showToast('无法唯一定位这段原文，请在引用中查看摘录');
+    }
+  };
+
   // 点击左侧笔记跳转原文位置
   const handleSelectNote = (note: NoteItem) => {
     if (documentRecord.format === 'pdf' && note.anchor.pageNumber) {
@@ -1049,6 +1070,7 @@ export function ReaderLayout({
 
       {/* 右侧栏：AI 伴读助手 */}
       <RightAiSidebar
+        onSelectSource={handleSelectSource}
         isOpen={rightOpen}
         threads={threads}
         activeThreadId={activeThreadId}

@@ -1,4 +1,5 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
+import type { DocumentSource } from '../types';
 import { cleanSelectedText } from './textCleaner';
 
 export interface DocChunk {
@@ -18,6 +19,7 @@ export interface DocContextIndex {
   totalChars: number;
   docFreq: Map<string, number>;
   avgChunkLen: number;
+  aliases: Map<string, string>;
 }
 
 export interface RetrieveContextOptions {
@@ -27,8 +29,14 @@ export interface RetrieveContextOptions {
   maxChars?: number;
 }
 
+export function getCitedSources(answer: string, sources: DocumentSource[]): DocumentSource[] {
+  const ids = new Set(Array.from(answer.matchAll(/【(S[1-9]\d*)】/g), match => match[1]));
+  return sources.filter(source => ids.has(source.id));
+}
+
 export interface RetrievedContextResult {
   contextText: string;
+  sources: DocumentSource[];
   windowCount: number;
   matchedCount: number;
 }
@@ -81,7 +89,7 @@ export function tokenizeForSearch(text: string): string[] {
   const enMatches = text.toLowerCase().match(/[a-z0-9]+/g);
   if (enMatches) {
     for (const raw of enMatches) {
-      if (raw.length < 2) continue;
+      if (raw.length < 2 && !/^\d$/.test(raw)) continue;
       if (EN_STOP_WORDS.has(raw)) continue;
       tokens.push(stemEnglishToken(raw));
     }
@@ -122,8 +130,15 @@ function splitOversizedText(text: string, maxLen: number): string[] {
         parts.push(buf);
         buf = '';
       }
-      for (let i = 0; i < trimmed.length; i += maxLen) {
-        parts.push(trimmed.slice(i, i + maxLen));
+      // 中文句末通常没有空格。硬切前尽量退到最近的句末，避免拆开证据。
+      for (let i = 0; i < trimmed.length;) {
+        let piece = trimmed.slice(i, i + maxLen);
+        if (i + maxLen < trimmed.length) {
+          const end = Math.max(piece.lastIndexOf('。'), piece.lastIndexOf('！'), piece.lastIndexOf('？'));
+          if (end >= maxLen / 2) piece = piece.slice(0, end + 1);
+        }
+        parts.push(piece);
+        i += piece.length;
       }
       continue;
     }
@@ -185,10 +200,20 @@ function buildIndexFromParagraphs(docId: string, paragraphs: RawParagraph[]): Do
 
   const chunks: DocChunk[] = [];
   const docFreq = new Map<string, number>();
+  const aliases = new Map<string, string>();
+  const registerAlias = (term: string, alias: string) => {
+    // 同一简称指向多个名称时，禁用该方向扩展。
+    aliases.set(term, aliases.has(term) && aliases.get(term) !== alias ? '' : alias);
+  };
   let offset = 0;
   let totalTokenLen = 0;
 
   grouped.forEach((g, idx) => {
+    // 只采纳本文明确声明的术语，不把普通括号注释当作同义词。
+    for (const [, term, alias] of g.text.matchAll(/(?:^|[\s，。；：])([\p{Script=Han}]{2,12})[（(](?:又称|别称|简称)([\p{Script=Han}]{2,12})[）)]/gu)) {
+      registerAlias(term, alias);
+      registerAlias(alias, term);
+    }
     const tokens = tokenizeForSearch(g.text);
     const tokenFreq = new Map<string, number>();
     for (const tk of tokens) {
@@ -224,6 +249,7 @@ function buildIndexFromParagraphs(docId: string, paragraphs: RawParagraph[]): Do
     totalChars,
     docFreq,
     avgChunkLen,
+    aliases,
   };
 }
 
@@ -440,7 +466,12 @@ function scoreChunksBm25(
   query: string,
   excludeIds: Set<number>,
 ): Array<{ chunk: DocChunk; score: number }> {
-  const queryTokens = tokenizeForSearch(query);
+  const queryTokens = new Set(tokenizeForSearch(query));
+  for (const [term, alias] of index.aliases) {
+    if (alias && query.includes(term)) {
+      for (const token of tokenizeForSearch(alias)) queryTokens.add(token);
+    }
+  }
   const N = index.chunks.length;
   if (N === 0) return [];
 
@@ -457,9 +488,8 @@ function scoreChunksBm25(
     let score = 0;
     const dl = Math.max(1, chunk.tokens.length);
 
-    if (queryTokens.length > 0) {
-      const seenQuery = new Set(queryTokens);
-      for (const q of seenQuery) {
+    if (queryTokens.size > 0) {
+      for (const q of queryTokens) {
         const tf = chunk.tokenFreq.get(q) ?? 0;
         if (tf === 0) continue;
         const df = index.docFreq.get(q) ?? 0;
@@ -493,7 +523,7 @@ export function retrieveContextForQuery(
 ): RetrievedContextResult {
   const maxChars = options.maxChars ?? 5000;
   if (index.chunks.length === 0 || maxChars <= 0) {
-    return { contextText: '', windowCount: 0, matchedCount: 0 };
+    return { contextText: '', sources: [], windowCount: 0, matchedCount: 0 };
   }
 
   const anchorIdx = findAnchorChunkIndex(index, options.progressRatio, options.currentPage);
@@ -539,70 +569,50 @@ export function retrieveContextForQuery(
 
   const windowSectionHeader = '【当前阅读位置附近内容】\n';
   const matchSectionHeader = '【全书检索相关段落】\n';
-  const formatEntry = (ch: DocChunk) => `[${ch.meta}] ${ch.text}`;
+  const sources: DocumentSource[] = [];
 
   let output = '';
   let usedWindowCount = 0;
   let usedMatchCount = 0;
 
-  const appendLimited = (text: string): boolean => {
-    if (output.length + text.length <= maxChars) {
-      output += text;
-      return true;
-    }
-    return false;
+  // 编号、标题和换行一并计入预算。只记录实际交给模型的正文。
+  const appendEntry = (ch: DocChunk, allowTruncation: boolean): boolean => {
+    const id = `S${ch.id + 1}`;
+    const label = `【${id}】[${ch.meta}] `;
+    const available = maxChars - output.length - label.length - 2;
+    if (available <= 0 || (!allowTruncation && ch.text.length > available)) return false;
+    const text = ch.text.slice(0, available).trimEnd();
+    if (!text) return false;
+    output += `${label}${text}\n\n`;
+    sources.push({ id, title: ch.meta, text, pageNumber: ch.pageNumber });
+    return true;
   };
 
   if (windowChunks.length > 0 && maxChars > windowSectionHeader.length + 20) {
     output += windowSectionHeader;
     for (const ch of windowChunks) {
-      const entry = `${formatEntry(ch)}\n\n`;
-      if (appendLimited(entry)) {
-        usedWindowCount += 1;
-      } else if (usedWindowCount === 0) {
-        const remaining = maxChars - output.length;
-        if (remaining > 20) {
-          output += entry.slice(0, remaining);
-          usedWindowCount += 1;
-        }
-        break;
-      } else {
-        break;
-      }
+      if (!appendEntry(ch, usedWindowCount === 0)) break;
+      usedWindowCount += 1;
     }
   }
 
-  if (topMatches.length > 0 && output.length + matchSectionHeader.length + 30 < maxChars) {
+  if (topMatches.length > 0) {
     const prefix = output ? `\n${matchSectionHeader}` : matchSectionHeader;
-    if (output.length + prefix.length < maxChars) {
-      let addedHeader = false;
+    if (output.length + prefix.length + 40 <= maxChars) {
+      const beforeMatches = output;
+      output += prefix;
       for (const { chunk } of topMatches) {
-        const entry = `${formatEntry(chunk)}\n\n`;
-        if (!addedHeader) {
-          if (output.length + prefix.length + 40 <= maxChars) {
-            output += prefix;
-            addedHeader = true;
-          } else {
-            break;
-          }
-        }
-        if (appendLimited(entry)) {
-          usedMatchCount += 1;
-        } else {
-          const remaining = maxChars - output.length;
-          if (usedMatchCount === 0 && remaining > 40) {
-            output += entry.slice(0, remaining);
-            usedMatchCount += 1;
-          }
-          break;
-        }
+        // 仅首条允许截断。后续整段放不下时，继续尝试更短的候选。
+        if (appendEntry(chunk, usedMatchCount === 0)) usedMatchCount += 1;
       }
+      if (!usedMatchCount) output = beforeMatches;
     }
   }
 
   const trimmed = output.trim();
   return {
-    contextText: trimmed.length > maxChars ? trimmed.slice(0, maxChars) : trimmed,
+    contextText: sources.length ? trimmed : '',
+    sources,
     windowCount: usedWindowCount,
     matchedCount: usedMatchCount,
   };

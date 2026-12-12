@@ -24,6 +24,7 @@ import type {
   ChatMessage,
   ChatThread,
   DocGuideRecord,
+  DocumentSource,
   QuoteContext,
 } from '../../types';
 import {
@@ -58,6 +59,7 @@ interface RightAiSidebarProps {
   onClearPendingQuote: () => void;
   onOpenSettings: () => void;
   onSelectChatProfile: (profileId: string) => void;
+  onSelectSource: (source: DocumentSource) => void;
 }
 
 const FOLLOW_UP_CHIPS = [
@@ -123,6 +125,7 @@ export function RightAiSidebar({
   onClearPendingQuote,
   onOpenSettings,
   onSelectChatProfile,
+  onSelectSource,
 }: RightAiSidebarProps) {
   const [input, setInput] = useState('');
   const [isComposing, setIsComposing] = useState(false);
@@ -758,6 +761,20 @@ export function RightAiSidebar({
                             />
                           )}
                         </div>
+                        {!msg.isStreaming && msg.sources?.map(source => (
+                          <details key={source.id} className="mt-2 text-xs" style={{ color: 'var(--on-surface-muted)' }}>
+                            <summary className="cursor-pointer break-words" style={{ color: 'var(--primary)' }}>
+                              【{source.id}】{source.title}
+                            </summary>
+                            <blockquote className="my-2 max-h-40 overflow-y-auto whitespace-pre-wrap break-words border-l-2 pl-2 leading-relaxed"
+                              style={{ borderColor: 'var(--border)' }}>{source.text}</blockquote>
+                            <button type="button" onClick={() => onSelectSource(source)}
+                              className="inline-flex cursor-pointer items-center gap-1 hover:underline"
+                              style={{ color: 'var(--primary)' }}>
+                              <BookOpen className="h-3 w-3" /> 跳转原文
+                            </button>
+                          </details>
+                        ))}
                         {!msg.isStreaming && (
                           <div
                             className="mt-2 flex items-center justify-end border-t pt-1.5"
