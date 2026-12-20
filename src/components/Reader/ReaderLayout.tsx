@@ -149,6 +149,8 @@ export function ReaderLayout({
   const docContextIndexRef = useRef<DocContextIndex | null>(null);
 
   const chatAbortRef = useRef<AbortController | null>(null);
+  const chatRequestIdRef = useRef(0);
+  const deletedThreadIdsRef = useRef<Set<string>>(new Set());
   const guideAbortRef = useRef<AbortController | null>(null);
   const saveProgressTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -190,6 +192,10 @@ export function ReaderLayout({
     setGuideError(null);
     setIsGuideStreaming(false);
     setIsAiStreaming(false);
+    chatRequestIdRef.current += 1;
+    chatAbortRef.current?.abort();
+    chatAbortRef.current = null;
+    deletedThreadIdsRef.current.clear();
     docContextIndexRef.current = null;
     pdfDocRef.current = null;
 
@@ -283,7 +289,9 @@ export function ReaderLayout({
     return () => {
       cancelled = true;
       epubBlobUrls.forEach((url) => URL.revokeObjectURL(url));
+      chatRequestIdRef.current += 1;
       chatAbortRef.current?.abort();
+      chatAbortRef.current = null;
       guideAbortRef.current?.abort();
       if (saveProgressTimerRef.current !== null) {
         window.clearTimeout(saveProgressTimerRef.current);
@@ -408,6 +416,7 @@ export function ReaderLayout({
 
   const persistThreadSnapshot = useCallback(
     async (threadMeta: Pick<ChatThread, 'id' | 'title' | 'createdAt'>, nextMessages: ChatMessage[]) => {
+      if (deletedThreadIdsRef.current.has(threadMeta.id)) return;
       const updatedThread: ChatThread = {
         id: threadMeta.id,
         docId: documentRecord.id,
@@ -416,10 +425,15 @@ export function ReaderLayout({
         createdAt: threadMeta.createdAt,
         updatedAt: Date.now(),
       };
+      threadsRef.current = [
+        updatedThread,
+        ...threadsRef.current.filter((t) => t.id !== updatedThread.id),
+      ];
       setThreads((prev) => {
-        const filtered = prev.filter((t) => t.id !== updatedThread.id);
-        return [updatedThread, ...filtered];
+        if (deletedThreadIdsRef.current.has(updatedThread.id)) return prev;
+        return [updatedThread, ...prev.filter((t) => t.id !== updatedThread.id)];
       });
+      if (deletedThreadIdsRef.current.has(updatedThread.id)) return;
       await saveChatThread(updatedThread).catch(() => {});
     },
     [documentRecord.id],
@@ -432,7 +446,10 @@ export function ReaderLayout({
         return;
       }
 
+      const requestId = ++chatRequestIdRef.current;
       chatAbortRef.current?.abort();
+      const controller = new AbortController();
+      chatAbortRef.current = controller;
 
       const now = Date.now();
       const existingThread = activeThreadIdRef.current
@@ -446,6 +463,9 @@ export function ReaderLayout({
             title: deriveThreadTitle(userText, quoteCtx),
             createdAt: now,
           };
+
+      const isCurrentRequest = () =>
+        chatRequestIdRef.current === requestId && !deletedThreadIdsRef.current.has(threadMeta.id);
 
       if (!existingThread) {
         setActiveThreadId(threadMeta.id);
@@ -468,10 +488,13 @@ export function ReaderLayout({
         isStreaming: true,
       };
 
-      const previousMessages = chatMessagesRef.current;
+      const previousMessages = (existingThread ? chatMessagesRef.current : [])
+        .filter((m) => !(m.isStreaming && !m.content.trim()))
+        .map((m) => (m.isStreaming ? { ...m, isStreaming: false } : m));
       const initialThreadMessages = [...previousMessages, userMessage, assistantPlaceholder];
-      setChatMessages(initialThreadMessages);
+      let requestMessages: ChatMessage[] = initialThreadMessages;
       chatMessagesRef.current = initialThreadMessages;
+      setChatMessages(initialThreadMessages);
       setPendingQuote(null);
       setIsAiStreaming(true);
 
@@ -486,6 +509,9 @@ export function ReaderLayout({
       if (linkDocContext && !customApiPrompt) {
         try {
           const index = await ensureContextIndex();
+          if (!isCurrentRequest() || controller.signal.aborted) {
+            return;
+          }
           if (index) {
             const retrievalQuery = [userText, quoteCtx?.quote ?? ''].filter(Boolean).join(' ');
             const result = retrieveContextForQuery(index, {
@@ -500,6 +526,10 @@ export function ReaderLayout({
         } catch {
           retrievedContextText = '';
         }
+      }
+
+      if (!isCurrentRequest() || controller.signal.aborted) {
+        return;
       }
 
       const currentUserPayload =
@@ -518,9 +548,6 @@ export function ReaderLayout({
 
       historyForApi.push({ role: 'user', content: currentUserPayload });
 
-      const controller = new AbortController();
-      chatAbortRef.current = controller;
-
       const systemPrompt = buildChatSystemPrompt({
         docTitle: documentRecord.title,
         citeSources: sources.length > 0,
@@ -535,41 +562,62 @@ export function ReaderLayout({
         messages: historyForApi,
         signal: controller.signal,
         onChunk: (_delta, fullText) => {
-          setChatMessages((prev) =>
-            prev.map((m) => (m.id === assistantMsgId ? { ...m, content: fullText } : m)),
+          if (!isCurrentRequest() || controller.signal.aborted) return;
+          requestMessages = requestMessages.map((m) =>
+            m.id === assistantMsgId ? { ...m, content: fullText } : m,
           );
+          if (activeThreadIdRef.current === threadMeta.id) {
+            chatMessagesRef.current = requestMessages;
+            setChatMessages(requestMessages);
+          }
         },
         onDone: (fullText) => {
-          setIsAiStreaming(false);
-          const finalMessages = chatMessagesRef.current.map((m) =>
+          if (!isCurrentRequest() || controller.signal.aborted) return;
+          const finalMessages = requestMessages.map((m) =>
             m.id === assistantMsgId
               ? { ...m, content: fullText, isStreaming: false, sources: getCitedSources(fullText, sources) }
               : m,
           );
-          setChatMessages(finalMessages);
+          requestMessages = finalMessages;
+          if (activeThreadIdRef.current === threadMeta.id) {
+            setIsAiStreaming(false);
+            chatMessagesRef.current = finalMessages;
+            setChatMessages(finalMessages);
+          }
           void persistThreadSnapshot(threadMeta, finalMessages);
         },
         onError: (err) => {
-          setIsAiStreaming(false);
-          const finalMessages = chatMessagesRef.current.map((m) =>
+          if (!isCurrentRequest() || controller.signal.aborted) return;
+          const finalMessages = requestMessages.map((m) =>
             m.id === assistantMsgId
               ? { ...m, content: err.message, isStreaming: false, isError: true }
               : m,
           );
-          setChatMessages(finalMessages);
+          requestMessages = finalMessages;
+          if (activeThreadIdRef.current === threadMeta.id) {
+            setIsAiStreaming(false);
+            chatMessagesRef.current = finalMessages;
+            setChatMessages(finalMessages);
+          }
           void persistThreadSnapshot(threadMeta, finalMessages);
         },
       }).catch((err) => {
-        if (isAbortError(err, controller.signal)) {
-          setIsAiStreaming(false);
-          const settled = chatMessagesRef.current
-            .map((m) => m.id === assistantMsgId
+        if (!isAbortError(err, controller.signal)) return;
+        if (!isCurrentRequest()) return;
+        const settled = requestMessages
+          .map((m) =>
+            m.id === assistantMsgId
               ? { ...m, isStreaming: false, sources: getCitedSources(m.content, sources) }
-              : m)
-            .filter((m) => !(m.id === assistantMsgId && !m.content.trim()));
+              : m,
+          )
+          .filter((m) => !(m.id === assistantMsgId && !m.content.trim()));
+        requestMessages = settled;
+        if (activeThreadIdRef.current === threadMeta.id) {
+          setIsAiStreaming(false);
+          chatMessagesRef.current = settled;
           setChatMessages(settled);
-          void persistThreadSnapshot(threadMeta, settled);
         }
+        void persistThreadSnapshot(threadMeta, settled);
       });
     },
     [
@@ -651,40 +699,56 @@ export function ReaderLayout({
 
   // 话题切换 / 新建 / 删除
   const handleCreateNewThread = useCallback(() => {
+    chatRequestIdRef.current += 1;
     chatAbortRef.current?.abort();
+    chatAbortRef.current = null;
     setIsAiStreaming(false);
     setActiveThreadId(null);
+    activeThreadIdRef.current = null;
     setChatMessages([]);
+    chatMessagesRef.current = [];
     setPendingQuote(null);
   }, []);
 
   const handleSelectThread = useCallback((threadId: string) => {
     if (threadId === activeThreadIdRef.current) return;
-    chatAbortRef.current?.abort();
-    setIsAiStreaming(false);
     const target = threadsRef.current.find((t) => t.id === threadId);
     if (!target) return;
+    chatRequestIdRef.current += 1;
+    chatAbortRef.current?.abort();
+    chatAbortRef.current = null;
+    setIsAiStreaming(false);
     setActiveThreadId(target.id);
+    activeThreadIdRef.current = target.id;
     setChatMessages(target.messages);
+    chatMessagesRef.current = target.messages;
     setPendingQuote(null);
   }, []);
 
   const handleDeleteThread = useCallback(async (threadId: string) => {
+    deletedThreadIdsRef.current.add(threadId);
     if (threadId === activeThreadIdRef.current) {
+      chatRequestIdRef.current += 1;
       chatAbortRef.current?.abort();
+      chatAbortRef.current = null;
       setIsAiStreaming(false);
     }
     await deleteChatThread(threadId);
     const remaining = threadsRef.current.filter((t) => t.id !== threadId);
+    threadsRef.current = remaining;
     setThreads(remaining);
 
     if (threadId === activeThreadIdRef.current) {
       if (remaining.length > 0) {
         setActiveThreadId(remaining[0].id);
+        activeThreadIdRef.current = remaining[0].id;
         setChatMessages(remaining[0].messages);
+        chatMessagesRef.current = remaining[0].messages;
       } else {
         setActiveThreadId(null);
+        activeThreadIdRef.current = null;
         setChatMessages([]);
+        chatMessagesRef.current = [];
       }
     }
   }, []);
