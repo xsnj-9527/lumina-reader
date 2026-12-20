@@ -106,18 +106,79 @@ function inferMimeType(path: string, fallback = 'application/octet-stream'): str
   return fallback;
 }
 
+const EXTERNAL_HREF_RE = /^(?:[a-z][a-z0-9+.-]*:|\/\/)/i;
+
+function lookupAnchorId(
+  filePath: string,
+  fragment: string | undefined,
+  anchorMap: Map<string, string>,
+): string | undefined {
+  if (!fragment) return undefined;
+  const direct = anchorMap.get(`${filePath}#${fragment}`);
+  if (direct) return direct;
+  try {
+    const decoded = decodeURIComponent(fragment);
+    if (decoded !== fragment) {
+      return anchorMap.get(`${filePath}#${decoded}`);
+    }
+  } catch {
+    // 忽略非法百分号编码
+  }
+  return undefined;
+}
+
+export function rewriteEpubLinkHref(
+  baseFilePath: string,
+  rawHref: string,
+  anchorMap: Map<string, string>,
+  chapterIdMap: Map<string, string>,
+): string {
+  const trimmed = rawHref.trim();
+  if (!trimmed || trimmed === '#') return rawHref;
+  if (EXTERNAL_HREF_RE.test(trimmed)) return rawHref;
+
+  const { filePath, fragment } = resolveEpubPath(baseFilePath, trimmed);
+  const mappedAnchor = lookupAnchorId(filePath, fragment, anchorMap);
+  if (mappedAnchor) return `#${mappedAnchor}`;
+
+  if (trimmed.startsWith('#')) {
+    return rawHref;
+  }
+
+  const chapterId = chapterIdMap.get(filePath);
+  if (chapterId) return `#${chapterId}`;
+
+  return rawHref;
+}
+
+export function rewriteChapterAnchorLinks(
+  container: Pick<Element, 'querySelectorAll'>,
+  chapterPath: string,
+  anchorMap: Map<string, string>,
+  chapterIdMap: Map<string, string>,
+): void {
+  const anchors = container.querySelectorAll('a[href]');
+  for (const anchor of Array.from(anchors)) {
+    const href = anchor.getAttribute('href');
+    if (!href) continue;
+    const rewritten = rewriteEpubLinkHref(chapterPath, href, anchorMap, chapterIdMap);
+    if (rewritten !== href) {
+      anchor.setAttribute('href', rewritten);
+    }
+  }
+}
+
 function mapTocHref(
   baseFile: string,
   rawHref: string,
   anchorMap: Map<string, string>,
   chapterIdMap: Map<string, string>,
 ): string | undefined {
-  if (!rawHref || /^(https?:|mailto:|tel:)/i.test(rawHref)) return undefined;
-  const { filePath, fragment } = resolveEpubPath(baseFile, rawHref);
-  if (fragment) {
-    const exactAnchor = anchorMap.get(`${filePath}#${fragment}`);
-    if (exactAnchor) return exactAnchor;
-  }
+  const trimmed = rawHref.trim();
+  if (!trimmed || EXTERNAL_HREF_RE.test(trimmed)) return undefined;
+  const { filePath, fragment } = resolveEpubPath(baseFile, trimmed);
+  const exactAnchor = lookupAnchorId(filePath, fragment, anchorMap);
+  if (exactAnchor) return exactAnchor;
   return chapterIdMap.get(filePath);
 }
 
@@ -347,6 +408,8 @@ export async function parseEpubArrayBuffer(buffer: ArrayBuffer): Promise<ParsedE
     return url;
   };
 
+  const parsedChapters: Array<{ chapterId: string; chapterPath: string; body: Element }> = [];
+
   for (let idx = 0; idx < spinePaths.length; idx += 1) {
     const chapterPath = spinePaths[idx];
     const chapterEntry = findZipEntry(zip, chapterPath);
@@ -417,7 +480,14 @@ export async function parseEpubArrayBuffer(buffer: ArrayBuffer): Promise<ParsedE
       });
     }
 
-    const serializer = new XMLSerializer();
+    parsedChapters.push({ chapterId, chapterPath, body });
+  }
+
+  // 所有章节 ID 与锚点映射收集完毕后，统一重写正文 <a href>（兼容向后/跨章跳转）
+  const serializer = new XMLSerializer();
+  for (const { chapterId, chapterPath, body } of parsedChapters) {
+    rewriteChapterAnchorLinks(body, chapterPath, anchorMap, chapterIdMap);
+
     let innerHtml = '';
     if (body.tagName.toLowerCase() === 'body') {
       innerHtml = Array.from(body.childNodes)

@@ -83,9 +83,20 @@ export function EpubViewer({
           const href = anchor.getAttribute('href') ?? '';
           if (href.startsWith('#')) {
             e.preventDefault();
-            const targetId = href.slice(1);
-            const dest = document.getElementById(targetId);
-            dest?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            const rawId = href.slice(1);
+            if (!rawId) return;
+            let decodedId = rawId;
+            try {
+              decodedId = decodeURIComponent(rawId);
+            } catch {
+              decodedId = rawId;
+            }
+            const dest =
+              document.getElementById(rawId) ??
+              (decodedId !== rawId ? document.getElementById(decodedId) : null);
+            if (dest && (!articleRef.current || articleRef.current.contains(dest))) {
+              dest.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
             return;
           }
         }
