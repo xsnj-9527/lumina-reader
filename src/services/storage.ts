@@ -202,35 +202,47 @@ export function normalizeAiSettings(raw: unknown): {
   };
 }
 
+/**
+ * 归一化任意来源的阅读偏好（localStorage / 备份恢复共用）：
+ * 非对象（含数组）输入回退默认偏好；各字段越界或非法值回退对应默认值；
+ * 旧版 fontStyle 'serif' 等非法值统一迁移为现行值 'claude-serif'。
+ */
+export function normalizePreferences(raw: unknown): ReaderPreferences {
+  const parsed: Partial<ReaderPreferences> =
+    raw && typeof raw === 'object' && !Array.isArray(raw)
+      ? (raw as Partial<ReaderPreferences>)
+      : {};
+  return {
+    theme:
+      parsed.theme === 'light' || parsed.theme === 'sepia' || parsed.theme === 'dark'
+        ? parsed.theme
+        : DEFAULT_PREFERENCES.theme,
+    fontSize:
+      typeof parsed.fontSize === 'number' && parsed.fontSize >= 14 && parsed.fontSize <= 24
+        ? parsed.fontSize
+        : DEFAULT_PREFERENCES.fontSize,
+    lineHeight:
+      typeof parsed.lineHeight === 'number' && parsed.lineHeight >= 1.4 && parsed.lineHeight <= 2.2
+        ? parsed.lineHeight
+        : DEFAULT_PREFERENCES.lineHeight,
+    maxWidth:
+      typeof parsed.maxWidth === 'number' && parsed.maxWidth >= 560 && parsed.maxWidth <= 960
+        ? parsed.maxWidth
+        : DEFAULT_PREFERENCES.maxWidth,
+    fontStyle: normalizeFontStyle(parsed.fontStyle),
+    pdfZoom:
+      typeof parsed.pdfZoom === 'number' && parsed.pdfZoom >= 0.7 && parsed.pdfZoom <= 1.6
+        ? parsed.pdfZoom
+        : DEFAULT_PREFERENCES.pdfZoom,
+    pdfDarkMode: parsed.pdfDarkMode === 'dim' ? 'dim' : 'invert',
+  };
+}
+
 export function loadPreferences(): ReaderPreferences {
   try {
     const raw = localStorage.getItem(PREFERENCES_STORAGE_KEY);
     if (!raw) return DEFAULT_PREFERENCES;
-    const parsed = JSON.parse(raw) as Partial<ReaderPreferences>;
-    return {
-      theme:
-        parsed.theme === 'light' || parsed.theme === 'sepia' || parsed.theme === 'dark'
-          ? parsed.theme
-          : DEFAULT_PREFERENCES.theme,
-      fontSize:
-        typeof parsed.fontSize === 'number' && parsed.fontSize >= 14 && parsed.fontSize <= 24
-          ? parsed.fontSize
-          : DEFAULT_PREFERENCES.fontSize,
-      lineHeight:
-        typeof parsed.lineHeight === 'number' && parsed.lineHeight >= 1.4 && parsed.lineHeight <= 2.2
-          ? parsed.lineHeight
-          : DEFAULT_PREFERENCES.lineHeight,
-      maxWidth:
-        typeof parsed.maxWidth === 'number' && parsed.maxWidth >= 560 && parsed.maxWidth <= 960
-          ? parsed.maxWidth
-          : DEFAULT_PREFERENCES.maxWidth,
-      fontStyle: normalizeFontStyle(parsed.fontStyle),
-      pdfZoom:
-        typeof parsed.pdfZoom === 'number' && parsed.pdfZoom >= 0.7 && parsed.pdfZoom <= 1.6
-          ? parsed.pdfZoom
-          : DEFAULT_PREFERENCES.pdfZoom,
-      pdfDarkMode: parsed.pdfDarkMode === 'dim' ? 'dim' : 'invert',
-    };
+    return normalizePreferences(JSON.parse(raw) as unknown);
   } catch {
     return DEFAULT_PREFERENCES;
   }

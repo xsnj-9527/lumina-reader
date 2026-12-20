@@ -77,7 +77,7 @@ export function generateNotesMarkdown(
 }
 
 export function downloadMarkdownFile(filename: string, content: string): void {
-  const safeName = filename.replace(/[\\/:*?"<>|]/g, '_').replace(/\.(pdf|docx|md)$/i, '');
+  const safeName = filename.replace(/[\\/:*?"<>|]/g, '_').replace(/\.(pdf|docx|epub|markdown|md)$/i, '');
   const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');

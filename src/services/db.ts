@@ -11,6 +11,7 @@ import type {
   ReaderPreferences,
   RestoreBackupStats,
 } from '../types';
+import { normalizePreferences } from './storage';
 
 interface LuminaDBSchema extends DBSchema {
   documents: {
@@ -396,8 +397,12 @@ export async function importBackupData(raw: unknown): Promise<{
   await tx.done;
 
   let restoredPrefs: ReaderPreferences | undefined;
-  if (payload.preferences && typeof payload.preferences === 'object') {
-    restoredPrefs = payload.preferences;
+  if (
+    payload.preferences &&
+    typeof payload.preferences === 'object' &&
+    !Array.isArray(payload.preferences)
+  ) {
+    restoredPrefs = normalizePreferences(payload.preferences);
     stats.preferencesRestored = true;
   }
 
