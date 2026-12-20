@@ -621,11 +621,13 @@ export function retrieveContextForQuery(
   };
 
   if (windowChunks.length > 0 && maxChars > windowSectionHeader.length + 20) {
+    const beforeWindow = output;
     output += windowSectionHeader;
     for (const ch of windowChunks) {
       if (!appendEntry(ch, usedWindowCount === 0)) break;
       usedWindowCount += 1;
     }
+    if (!usedWindowCount) output = beforeWindow;
   }
 
   if (topMatches.length > 0) {
