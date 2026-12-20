@@ -261,6 +261,7 @@ export function buildMarkdownContextIndex(docId: string, markdown: string): DocC
   let currentBlock: string[] = [];
   let inFence = false;
   let fenceChar = '';
+  let fenceLen = 0;
 
   const flushBlock = () => {
     if (currentBlock.length === 0) return;
@@ -276,15 +277,20 @@ export function buildMarkdownContextIndex(docId: string, markdown: string): DocC
   };
 
   for (const line of lines) {
-    const fenceMatch = line.match(/^\s*(```+|~~~+)/);
+    const fenceMatch = line.match(/^\s*(`{3,}|~{3,})(.*)$/);
     if (fenceMatch) {
-      const ch = fenceMatch[1][0];
+      const [, marker, rest] = fenceMatch;
+      const ch = marker[0];
       if (!inFence) {
-        inFence = true;
-        fenceChar = ch;
-      } else if (ch === fenceChar) {
+        if (ch !== '`' || !rest.includes('`')) {
+          inFence = true;
+          fenceChar = ch;
+          fenceLen = marker.length;
+        }
+      } else if (ch === fenceChar && marker.length >= fenceLen && /^\s*$/.test(rest)) {
         inFence = false;
         fenceChar = '';
+        fenceLen = 0;
       }
       currentBlock.push(line);
       continue;
@@ -368,14 +374,31 @@ export function buildStructuredTextContextIndex(
 
 const pdfIndexCache = new Map<string, DocContextIndex>();
 const pdfIndexPending = new Map<string, Promise<DocContextIndex>>();
+// 每次「启动新构建」或「清除缓存」都递增代次；旧代构建晚到时不得写回缓存或移除新版 pending。
+const pdfIndexGeneration = new Map<string, number>();
+
+function bumpPdfIndexGeneration(docId: string): number {
+  const next = (pdfIndexGeneration.get(docId) ?? 0) + 1;
+  pdfIndexGeneration.set(docId, next);
+  return next;
+}
 
 export function clearPdfIndexCache(docId?: string): void {
   if (docId) {
     pdfIndexCache.delete(docId);
     pdfIndexPending.delete(docId);
+    bumpPdfIndexGeneration(docId);
   } else {
+    const knownIds = new Set([
+      ...pdfIndexCache.keys(),
+      ...pdfIndexPending.keys(),
+      ...pdfIndexGeneration.keys(),
+    ]);
     pdfIndexCache.clear();
     pdfIndexPending.clear();
+    for (const id of knownIds) {
+      bumpPdfIndexGeneration(id);
+    }
   }
 }
 
@@ -388,6 +411,9 @@ export async function getOrBuildPdfContextIndex(
 
   const pending = pdfIndexPending.get(docId);
   if (pending) return pending;
+
+  const generation = pdfIndexGeneration.get(docId) ?? 0;
+  const isCurrentGeneration = () => (pdfIndexGeneration.get(docId) ?? 0) === generation;
 
   const buildPromise = (async () => {
     const paragraphs: RawParagraph[] = [];
@@ -425,11 +451,17 @@ export async function getOrBuildPdfContextIndex(
     }
 
     const index = buildIndexFromParagraphs(docId, paragraphs);
-    pdfIndexCache.set(docId, index);
-    pdfIndexPending.delete(docId);
+    // 仅当前代次才可写回缓存：清理后启动的新构建先完成时，旧构建晚到不得覆盖；
+    // 旧构建先完成时亦不得移除新构建仍在进行的 pending 记录。
+    if (isCurrentGeneration()) {
+      pdfIndexCache.set(docId, index);
+      pdfIndexPending.delete(docId);
+    }
     return index;
   })().catch((err) => {
-    pdfIndexPending.delete(docId);
+    if (isCurrentGeneration()) {
+      pdfIndexPending.delete(docId);
+    }
     throw err;
   });
 

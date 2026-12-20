@@ -13,11 +13,13 @@ const PARA_PLACEHOLDER = '\uE000LUMINA_PARA\uE000';
 export function cleanSelectedText(raw: string, isPdf = false): string {
   if (!raw) return '';
 
-  let text = raw
-    .replace(/\r\n/g, '\n')
-    .replace(/\r/g, '\n')
-    // 移除软连字符与零宽不可见字符
-    .replace(/[\u00AD\u200B-\u200D\uFEFF]/g, '');
+  let text = raw.replace(/\r\n/g, '\n').replace(/\r/g, '\n');
+
+  // 软连字符位于行尾、下一行接小写字母：英文单词跨行断词，无缝拼接恢复完整单词
+  text = text.replace(/([A-Za-z])\u00AD[ \t]*\n[ \t]*([a-z])/g, '$1$2');
+
+  // 移除剩余软连字符与零宽不可见字符
+  text = text.replace(/[\u00AD\u200B-\u200D\uFEFF]/g, '');
 
   // 合并英文小写接续的跨行连字符断词
   text = text.replace(/([A-Za-z])-[ \t]*\n[ \t]*([a-z])/g, '$1$2');

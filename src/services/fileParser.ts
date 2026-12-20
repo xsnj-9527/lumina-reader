@@ -113,18 +113,24 @@ export function parseMarkdownArrayBuffer(
 
   let inFence = false;
   let fenceChar = '';
+  let fenceLen = 0;
   let headingIdx = 0;
 
   for (const line of lines) {
-    const fenceMatch = line.match(/^\s*(```+|~~~+)/);
+    const fenceMatch = line.match(/^\s*(`{3,}|~{3,})(.*)$/);
     if (fenceMatch) {
-      const marker = fenceMatch[1][0];
+      const [, marker, rest] = fenceMatch;
+      const ch = marker[0];
       if (!inFence) {
-        inFence = true;
-        fenceChar = marker;
-      } else if (marker === fenceChar) {
+        if (ch !== '`' || !rest.includes('`')) {
+          inFence = true;
+          fenceChar = ch;
+          fenceLen = marker.length;
+        }
+      } else if (ch === fenceChar && marker.length >= fenceLen && /^\s*$/.test(rest)) {
         inFence = false;
         fenceChar = '';
+        fenceLen = 0;
       }
       continue;
     }

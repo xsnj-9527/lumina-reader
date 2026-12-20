@@ -7,7 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "test": "node scripts/test-interaction-helpers.mjs && node scripts/eval-retrieval.mjs",
+    "test": "node scripts/test-interaction-helpers.mjs && node scripts/test-pdf-index-cache-race.mjs && node scripts/test-pdf-soft-hyphen.mjs && node scripts/test-markdown-fences.mjs && node scripts/eval-retrieval.mjs",
     "eval": "node scripts/eval-retrieval.mjs",
     "tauri": "tauri"
   },
